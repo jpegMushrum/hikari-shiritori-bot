@@ -2,13 +2,9 @@ package game
 
 import (
 	"bakalover/hikari-bot/util"
-	"errors"
 	"log"
 	"strings"
 	"unicode"
-
-	_ "github.com/lib/pq"
-	"gopkg.in/telebot.v3"
 )
 
 const (
@@ -84,10 +80,6 @@ func isEnd(word string) bool {
 	return false
 }
 
-func (gs *GameState) isDoubled(word string) bool {
-	return gs.dbConn.CheckWordExistence(util.GetGameKey(gs.ctk), word)
-}
-
 func isJapanese(word string) bool {
 	for _, char := range word {
 		if !unicode.In(char, unicode.Hiragana, unicode.Katakana, unicode.Han) && char != 'ー' {
@@ -99,16 +91,4 @@ func isJapanese(word string) bool {
 
 func isJapSuitable(word string) bool {
 	return len(word) != 0 && isJapanese(word)
-}
-
-func (gs *GameState) isTheLastPerson(user *telebot.User) (bool, error) {
-	db := gs.dbConn
-
-	lastPlayer := db.LastPlayer(util.GetGameKey(gs.ctk))
-	if db.Error != nil {
-		return false, errors.New("is the last person filter error:\n" + db.Error.Error())
-	}
-
-	log.Printf("Checking if %v == %v\n", user.ID, lastPlayer)
-	return user.ID == int64(lastPlayer), nil
 }

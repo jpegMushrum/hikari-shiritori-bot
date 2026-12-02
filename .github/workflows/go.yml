@@ -10,6 +10,16 @@ jobs:
 
   Testing:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: hikari_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      HIKARI_TEST_DATABASE_URL: postgres://postgres:hikari_test@localhost:5432/postgres?sslmode=disable
     steps:
     - uses: actions/checkout@v3
 

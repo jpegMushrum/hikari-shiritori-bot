@@ -35,7 +35,7 @@ func TestInactiveTopic(t *testing.T) {
 	o := NewOverseer(handlerFunc(func(c *WorkerContext) error {
 		handled = append(handled, c.TeleCtx.Text())
 		return nil
-	}), nil, "")
+	}), nil, nil)
 	for _, text := range []string{"/help@shiritori", "/rules", "/stop_game", "猫"} {
 		o.SendMessage(message(1, text))
 	}
@@ -66,7 +66,7 @@ func TestWorkerLifecycle(t *testing.T) {
 			c.Game = nil
 		}
 		return nil
-	}), nil, "")
+	}), nil, nil)
 	expect := func(thread int, text string, active bool) {
 		t.Helper()
 		select {
@@ -132,7 +132,7 @@ func TestFullQueue(t *testing.T) {
 			<-release
 		}
 		return nil
-	}), nil, "")
+	}), nil, nil)
 	o.SendMessage(message(1, StartCommand))
 	<-started
 	for i := 0; i < 10; i++ {

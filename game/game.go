@@ -1,8 +1,10 @@
 package game
 
 import (
+	"bakalover/hikari-bot/dao"
 	"bakalover/hikari-bot/dict"
 	"bakalover/hikari-bot/util"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -28,125 +30,42 @@ var possibleHiraganaStart = []string{
 	"ぱ", "ぴ", "ぷ", "ぺ", "ぽ",
 }
 
-func (gs *GameState) randomizeStart() (string, error) {
-	db := gs.dbConn
-
-	initKana := possibleHiraganaStart[rand.Intn(len(possibleHiraganaStart))]
-
-	db.AddWord(util.GetGameKey(gs.ctk), initKana, initKana, "DUMMY_USER", 0)
-	if db.Error != nil {
-		return "", fmt.Errorf("randomize start error: %w", db.Error)
-	}
-
-	return initKana, nil
-}
-
-func (gs *GameState) addPlayer(ctx tele.Context) error {
-	db := gs.dbConn
-
-	db.AddPlayer(util.GetGameKey(gs.ctk), util.ID(ctx), util.Username(ctx), util.FirstName(ctx))
-	if db.Error != nil {
-		return db.Error
-	}
-
-	return nil
-}
-
-func (gs *GameState) playerExists(ctx tele.Context) (bool, error) {
-	db := gs.dbConn
-
-	result := db.CheckPlayerExistence(util.GetGameKey(gs.ctk), util.Username(ctx))
-	if db.Error != nil {
-		return false, db.Error
-	}
-
-	return result, nil
-}
-
-func (gs *GameState) lastWord() (string, string, error) {
-	db := gs.dbConn
-
-	word, read := db.LastWord(util.GetGameKey(gs.ctk))
-	if db.Error != nil {
-		return "", "", fmt.Errorf("last word game error: %w", db.Error)
-	}
-
-	return word, read, nil
-}
-
-func (gs *GameState) addWord(ctx tele.Context, word string, kana string) error {
-	db := gs.dbConn
-
-	db.AddWord(util.GetGameKey(gs.ctk), word, kana, util.Username(ctx), util.ID(ctx))
-	if db.Error != nil {
-		return fmt.Errorf("add word game error: %w", db.Error)
-	}
-
-	return nil
-}
-
 func (gs *GameState) StartGame() (string, error) {
-	db := gs.dbConn
-	db.Reset()
-
-	db.ClearGame(util.GetGameKey(gs.ctk))
-
-	if db.Error != nil {
-		return "", fmt.Errorf("start game error: %w", db.Error)
-	}
-
-	return gs.randomizeStart()
-}
-
-func (gs *GameState) StopGame() error {
-	db := gs.dbConn
-	db.Reset()
-
-	db.ClearGame(util.GetGameKey(gs.ctk))
-	if db.Error != nil {
-		return fmt.Errorf("stop game error: %w", db.Error)
-	}
-
-	return nil
+	kana := possibleHiraganaStart[rand.Intn(len(possibleHiraganaStart))]
+	err := gs.dbConn.StartGame(util.GetGameKey(gs.ctk), kana)
+	return kana, err
 }
 
 func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) {
-	db := gs.dbConn
-	db.Reset()
-
-	nextWord := ctx.Text()
-	if !isJapSuitable(nextWord) {
+	if !isJapSuitable(ctx.Text()) {
 		return WordNotJapanese, nil
 	}
-
-	ok, err := gs.playerExists(ctx)
+	sender := ctx.Sender()
+	player := dao.Player{UserID: sender.ID, Username: sender.Username, FirstName: sender.FirstName}
+	key := util.GetGameKey(gs.ctk)
+	result, err := gs.play(ctx, key, player)
 	if err != nil {
-		return GotError, fmt.Errorf("handle next word game error: %w", err)
+		return GotError, err
 	}
-	if !ok {
-		err := gs.addPlayer(ctx)
-		if err != nil {
-			return GotError, fmt.Errorf("handle next word game error: %w", err)
+	// An unsuccessful Japanese attempt still puts the participant on the
+	// scoreboard, including a player who loses on their very first turn.
+	if result != Success {
+		if err := gs.dbConn.RegisterPlayer(key, player); err != nil {
+			return GotError, fmt.Errorf("register player: %w", err)
 		}
 	}
+	return result, nil
+}
 
-	nextPerson := ctx.Sender()
-
-	ok, err = gs.isTheLastPerson(nextPerson)
+func (gs *GameState) play(ctx tele.Context, key dao.GameKey, player dao.Player) (WordHandleResult, error) {
+	last, err := gs.dbConn.LastWord(key)
 	if err != nil {
-		return GotError, fmt.Errorf("handle next word game error: %w", err)
+		return GotError, fmt.Errorf("read last move: %w", err)
 	}
-	if ok {
+	if last.UserID == player.UserID {
 		return FoundLastPerson, nil
 	}
-
-	lastWord, lastKana, err := gs.lastWord()
-	if err != nil {
-		return GotError, fmt.Errorf("handle next word game error: %w", err)
-	}
-
-	log.Printf("Last Word: %s, %s", lastWord, lastKana)
-
+	nextWord := ctx.Text()
 	var selected dict.Match
 	var answered bool
 	var definitions string
@@ -174,15 +93,15 @@ func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) 
 		return NoSpeachPart, nil
 	}
 
-	ok = gs.isDoubled(selected.Word)
-	if db.Error != nil {
-		return GotError, fmt.Errorf("handle next word game error: %w", db.Error)
+	repeated, err := gs.dbConn.WordExists(key, selected.Word)
+	if err != nil {
+		return GotError, fmt.Errorf("check word: %w", err)
 	}
-	if ok {
+	if repeated {
 		return GotDoubledWord, nil
 	}
 
-	if getLastKana(lastKana) != getFirstKana(selected.Reading) {
+	if getLastKana(last.Kana) != getFirstKana(selected.Reading) {
 		return CantJoinWords, nil
 	}
 	if isEnd(selected.Reading) {
@@ -192,14 +111,16 @@ func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) 
 		return GotEndWord, nil
 	}
 
+	err = gs.dbConn.RecordMove(key, player, selected.Word, selected.Reading)
+	if errors.Is(err, dao.ErrRepeatedWord) {
+		return GotDoubledWord, nil
+	}
+	if err != nil {
+		return GotError, fmt.Errorf("record move: %w", err)
+	}
 	wordInfo := wordInfo(ctx, "Слово подходит", selected, definitions)
 	wordInfo += fmt.Sprintf("\nСледующее слово начинается с: 「%c」", getLastKana(selected.Reading))
 	gs.ResultMessage = wordInfo
-
-	err = gs.addWord(ctx, selected.Word, selected.Reading)
-	if err != nil {
-		return GotError, fmt.Errorf("handle next word game error: %w", err)
-	}
 
 	return Success, nil
 }
@@ -215,18 +136,18 @@ func wordInfo(ctx tele.Context, msg string, match dict.Match, definitions string
 	return wordInfo + definitions
 }
 
-func (gs *GameState) FormStats(loser *tele.User) (string, error) {
+func (gs *GameState) FinishGame(loser *tele.User) (string, error) {
 	db := gs.dbConn
-	players := db.AllPlayers(util.GetGameKey(gs.ctk))
+	players, err := db.FinishGame(util.GetGameKey(gs.ctk))
 
-	if db.Error != nil {
-		return "", fmt.Errorf("form stats game error: %w", db.Error)
+	if err != nil {
+		return "", fmt.Errorf("finish game: %w", err)
 	}
 
 	stats := "Результаты раунда:\n"
 	for i, p := range players {
 
-		if loser != nil && p.ID == loser.ID {
+		if loser != nil && p.UserID == loser.ID {
 			stats += fmt.Sprintf("%v) %s, Счёт: %v (Проигравший)\n", i+1, p.FirstName, p.Score)
 		} else {
 			stats += fmt.Sprintf("%v) %s, Счёт: %v\n", i+1, p.FirstName, p.Score)
@@ -237,16 +158,9 @@ func (gs *GameState) FormStats(loser *tele.User) (string, error) {
 }
 
 func (gs *GameState) Continue() (bool, string, error) {
-	db := gs.dbConn
-
-	lastWord, lastKana := db.LastWord(util.GetGameKey(gs.ctk))
-	if db.Error != nil {
-		return false, "", fmt.Errorf("continue game error: %w", db.Error)
+	last, err := gs.dbConn.LastWord(util.GetGameKey(gs.ctk))
+	if err != nil || last.Word == "" {
+		return false, "", err
 	}
-
-	if lastWord == "" && lastKana == "" {
-		return false, "", nil
-	} else {
-		return true, string(getLastKana(lastKana)), nil
-	}
+	return true, string(getLastKana(last.Kana)), nil
 }

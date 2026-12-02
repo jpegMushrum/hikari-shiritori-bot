@@ -1,10 +1,8 @@
 package controller
 
 import (
-	"bakalover/hikari-bot/dao"
 	"bakalover/hikari-bot/game"
 	"bakalover/hikari-bot/util"
-	"errors"
 	"fmt"
 	"log"
 )
@@ -36,13 +34,6 @@ func (h *StartGameHandler) Handle(c *WorkerContext) error {
 		return nil
 	}
 
-	if c.db == nil {
-		db, err := dao.NewConnection(c.dsn)
-		if err != nil {
-			return fmt.Errorf("open game database: %w", err)
-		}
-		c.db = db
-	}
 	nextGame := game.NewGame(c.CTK, c.db, c.Dicts)
 	cont, initKana, err := nextGame.Continue()
 	if err != nil {
@@ -54,7 +45,7 @@ func (h *StartGameHandler) Handle(c *WorkerContext) error {
 	} else {
 		initKana, err := nextGame.StartGame()
 		if err != nil {
-			return errors.New("game start handler error:\n" + err.Error())
+			return fmt.Errorf("game start handler error: %w", err)
 		}
 
 		msg := fmt.Sprintf("%s\nПервая кана: 「%s」", Greetings, initKana)
@@ -76,14 +67,9 @@ func (h *StopGameHandler) Handle(c *WorkerContext) error {
 		return nil
 	}
 
-	result, err := c.Game.FormStats(nil)
+	result, err := c.Game.FinishGame(nil)
 	if err != nil {
-		return errors.New("game stop handler error:\n" + err.Error())
-	}
-
-	err = c.Game.StopGame()
-	if err != nil {
-		return errors.New("game stop handler error:\n" + err.Error())
+		return fmt.Errorf("game stop handler error: %w", err)
 	}
 
 	c.Game = nil
@@ -125,21 +111,16 @@ func (h *NextWordGameHandler) Handle(c *WorkerContext) error {
 
 	// Difficult cases
 	case game.GotError:
-		return errors.New("next word handler error:\n" + err.Error())
+		return fmt.Errorf("next word handler error: %w", err)
 
 	case game.GotEndWord:
-		stats, err := c.Game.FormStats(c.TeleCtx.Sender())
+		stats, err := c.Game.FinishGame(c.TeleCtx.Sender())
 		if err != nil {
-			return errors.New("next word handler error:\n" + err.Error())
+			return fmt.Errorf("next word handler error: %w", err)
 		}
 
 		msg = fmt.Sprintf("%s\n%s", c.Game.ResultMessage, stats)
 		util.Reply(c.TeleCtx, msg)
-
-		err = c.Game.StopGame()
-		if err != nil {
-			return errors.New("next word handler error:\n" + err.Error())
-		}
 
 		c.Game = nil
 

@@ -19,19 +19,18 @@ type WorkerContext struct {
 	Game    *game.GameState
 	Dicts   []dict.Dictionary
 	db      *dao.DBConnection
-	dsn     string
 }
 
 type Overseer struct {
 	handler Handler
 	workers map[util.ChatThreadKey]chan tele.Context
 	dicts   []dict.Dictionary
-	dsn     string
+	db      *dao.DBConnection
 	mu      sync.Mutex
 }
 
-func NewOverseer(handler Handler, dicts []dict.Dictionary, dsn string) *Overseer {
-	return &Overseer{handler: handler, dicts: dicts, dsn: dsn, workers: make(map[util.ChatThreadKey]chan tele.Context)}
+func NewOverseer(handler Handler, dicts []dict.Dictionary, db *dao.DBConnection) *Overseer {
+	return &Overseer{handler: handler, dicts: dicts, db: db, workers: make(map[util.ChatThreadKey]chan tele.Context)}
 }
 
 func (o *Overseer) handle(c *WorkerContext) {
@@ -72,7 +71,7 @@ func (o *Overseer) SendMessage(ctx tele.Context) {
 }
 
 func (o *Overseer) run(key util.ChatThreadKey, queue <-chan tele.Context) {
-	c := WorkerContext{CTK: key, Dicts: o.dicts, dsn: o.dsn}
+	c := WorkerContext{CTK: key, Dicts: o.dicts, db: o.db}
 	for {
 		c.TeleCtx = <-queue
 		o.handle(&c)
@@ -89,11 +88,6 @@ func (o *Overseer) run(key util.ChatThreadKey, queue <-chan tele.Context) {
 		}
 		o.mu.Unlock()
 		if idle {
-			if c.db != nil {
-				if err := c.db.Close(); err != nil {
-					log.Printf("close game database: %v", err)
-				}
-			}
 			return
 		}
 	}

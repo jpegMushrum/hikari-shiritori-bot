@@ -36,11 +36,12 @@ func main() {
 	)
 
 	db, err := dao.NewConnection(dsn)
-	db.Init()
 	if err != nil {
 		log.Fatalf("Couldn't establish connection to Database!\n%v", err)
-	} else {
-		log.Println("Database connection established!")
+	}
+	defer db.Close()
+	if err := db.Init(); err != nil {
+		log.Fatalf("Initialize database: %v", err)
 	}
 
 	// Info sources
@@ -56,7 +57,7 @@ func main() {
 	handlerComposit.AddHandler("/stop_game", &controller.StopGameHandler{})
 	handlerComposit.AddHandler(".", &controller.NextWordGameHandler{})
 
-	overseer := controller.NewOverseer(handlerComposit, dicts, dsn)
+	overseer := controller.NewOverseer(handlerComposit, dicts, db)
 
 	bot.Handle(tele.OnText, func(c tele.Context) error {
 		log.Printf("Handling message: %s\nfrom chat %v, thread %v, user %s", c.Text(), c.Chat().ID, c.Message().ThreadID, c.Sender().FirstName)

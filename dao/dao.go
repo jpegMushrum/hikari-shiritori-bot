@@ -1,262 +1,180 @@
 package dao
 
 import (
+	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
-	"log"
-	"strings"
 	"time"
 
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
+	_ "github.com/lib/pq"
 )
 
+//go:embed schema.sql
+var schema string
+
 type GameKey struct {
-	ChatID   int64 `gorm:"column:chat_id;not null;index"`
-	ThreadID int   `gorm:"column:thread_id;not null;index"`
+	ChatID   int64
+	ThreadID int
 }
 
 type Word struct {
-	ID       int `gorm:"primaryKey;autoIncrement"`
-	GameKey  `gorm:"embedded"`
-	Word     string
-	Kana     string
-	Username string
-	UserID   int64
+	Word, Kana string
+	UserID     int64
 }
 
 type Player struct {
-	ID        int64 `gorm:"primaryKey"`
-	GameKey   `gorm:"embedded"`
-	FirstName string //Pretty stats at the end
-	Username  string
-	Score     uint64
+	UserID              int64
+	Username, FirstName string
+	Score               int64
 }
 
-const (
-	maxRetries          = 3
-	delayBetweenRetries = 2 * time.Second
-)
-
-func connectToDatabase(dsn string) (*gorm.DB, error) {
-	var dbConn *gorm.DB
-	var err error
-	for i := 1; i <= maxRetries; i++ {
-		dbConn, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
-		if err == nil {
-			log.Println("Connect to PostgreSQL")
-			return dbConn, nil
-		}
-		log.Printf("Couldn't connect to PostgreSQL (attempt %d/%d): %v\nRetrying in %v...", i, maxRetries, err, delayBetweenRetries)
-		time.Sleep(delayBetweenRetries)
-	}
-	return nil, err
-}
-
-type DBConnection struct {
-	dsn    string
-	dbConn *gorm.DB
-	Error  error
-}
+type DBConnection struct{ db *sql.DB }
 
 func NewConnection(dsn string) (*DBConnection, error) {
-	dbConn, err := connectToDatabase(dsn)
+	pool, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, err
 	}
-	return &DBConnection{dsn: dsn, dbConn: dbConn}, nil
-}
-
-func isConnectionError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "connection refused") ||
-		strings.Contains(msg, "connection reset") ||
-		strings.Contains(msg, "broken pipe") ||
-		strings.Contains(msg, "connection already closed") ||
-		strings.Contains(msg, "database is closed") ||
-		strings.Contains(msg, "eof") ||
-		strings.Contains(msg, "no such host") ||
-		strings.Contains(msg, "network is unreachable")
-}
-
-func (dbc *DBConnection) doWithRetryConnection(fn func(*gorm.DB) error) error {
-	err := fn(dbc.dbConn)
-	if err == nil {
-		return nil
-	}
-
-	if isConnectionError(err) {
-		log.Println("Lost DB connection, reconnecting...")
-		newDB, connErr := connectToDatabase(dbc.dsn)
-		if connErr != nil {
-			return fmt.Errorf("reconnect failed: %w", connErr)
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(2 * time.Second)
 		}
-		dbc.dbConn = newDB
-		err = fn(dbc.dbConn)
+		if err = pool.Ping(); err == nil {
+			return &DBConnection{db: pool}, nil
+		}
 	}
-
-	return err
+	pool.Close()
+	return nil, fmt.Errorf("connect to PostgreSQL: %w", err)
 }
 
-func (dbc *DBConnection) Close() error {
-	pool, err := dbc.dbConn.DB()
+func (db *DBConnection) Close() error { return db.db.Close() }
+
+func (db *DBConnection) transaction(fn func(*sql.Tx) error) error {
+	tx, err := db.db.Begin()
 	if err != nil {
 		return err
 	}
-	return pool.Close()
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-func (dbc *DBConnection) Init() {
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.AutoMigrate(&Word{}, &Player{})
-	})
-}
-
-func (dbc *DBConnection) ClearGame(key GameKey) {
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		if err := db.
-			Where("chat_id = ? AND thread_id = ?", key.ChatID, key.ThreadID).
-			Delete(&Word{}).Error; err != nil {
+func (db *DBConnection) Init() error {
+	return db.transaction(func(tx *sql.Tx) error {
+		// Serialize schema upgrades when two bot instances start together.
+		if _, err := tx.Exec("SELECT pg_advisory_xact_lock(17426309)"); err != nil {
 			return err
 		}
+		_, err := tx.Exec(schema)
+		return err
+	})
+}
 
-		if err := db.
-			Where("chat_id = ? AND thread_id = ?", key.ChatID, key.ThreadID).
-			Delete(&Player{}).Error; err != nil {
+// Game writes share one transaction lock per topic, including round cleanup.
+func (db *DBConnection) gameTransaction(key GameKey, fn func(*sql.Tx) error) error {
+	return db.transaction(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("SELECT pg_advisory_xact_lock(hashint8($1),hashint8($2))", key.ChatID, key.ThreadID); err != nil {
 			return err
 		}
-
-		return nil
+		return fn(tx)
 	})
 }
 
-func (dbc *DBConnection) AddPlayer(key GameKey, id int64, username, firstName string) error {
-	return dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.Create(&Player{
-			ID:        id,
-			GameKey:   key,
-			Username:  username,
-			FirstName: firstName,
-			Score:     0,
-		}).Error
+func clearGame(tx *sql.Tx, key GameKey) error {
+	if _, err := tx.Exec("DELETE FROM words WHERE chat_id=$1 AND thread_id=$2", key.ChatID, key.ThreadID); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM players WHERE chat_id=$1 AND thread_id=$2", key.ChatID, key.ThreadID)
+	return err
+}
+
+func (db *DBConnection) StartGame(key GameKey, kana string) error {
+	return db.gameTransaction(key, func(tx *sql.Tx) error {
+		if err := clearGame(tx, key); err != nil {
+			return err
+		}
+		_, err := tx.Exec("INSERT INTO words (chat_id, thread_id, word, kana, user_id) VALUES ($1,$2,$3,$3,0)", key.ChatID, key.ThreadID, kana)
+		return err
 	})
 }
 
-func (dbc *DBConnection) AllPlayers(key GameKey) []Player {
+func (db *DBConnection) FinishGame(key GameKey) ([]Player, error) {
 	var players []Player
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.
-			Where("chat_id = ? AND thread_id = ?", key.ChatID, key.ThreadID).
-			Order("score DESC").
-			Find(&players).Error
-	})
-
-	return players
-}
-
-func (dbc *DBConnection) CheckPlayerExistence(key GameKey, username string) bool {
-	var count int64
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.Model(&Player{}).
-			Where(
-				"chat_id = ? AND thread_id = ? AND username = ?",
-				key.ChatID, key.ThreadID, username,
-			).
-			Count(&count).Error
-	})
-
-	return count > 0
-}
-
-func (dbc *DBConnection) AddWord(key GameKey, word, kana, username string, userID int64) {
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-
-		if err := db.Create(&Word{
-			GameKey:  key,
-			Word:     word,
-			Kana:     kana,
-			Username: username,
-			UserID:   userID,
-		}).Error; err != nil {
-			return err
-		}
-
-		return db.Model(&Player{}).
-			Where(
-				"chat_id = ? AND thread_id = ? AND username = ?",
-				key.ChatID, key.ThreadID, username,
-			).
-			Update("score", gorm.Expr("score + 1")).Error
-	})
-}
-
-func (dbc *DBConnection) SetScore(key GameKey, username string, score uint64) {
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.Model(&Player{}).
-			Where(
-				"chat_id = ? AND thread_id = ? AND username = ?",
-				key.ChatID, key.ThreadID, username,
-			).
-			Update("score", score).Error
-	})
-}
-
-func (dbc *DBConnection) LastWord(key GameKey) (string, string) {
-	var last Word
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		err := db.
-			Where(
-				"chat_id = ? AND thread_id = ?",
-				key.ChatID, key.ThreadID,
-			).
-			Order("id DESC").
-			First(&last).Error
-
+	err := db.gameTransaction(key, func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT user_id, COALESCE(first_name, ''), score FROM players
+            WHERE chat_id = $1 AND thread_id = $2 ORDER BY score DESC, user_id`, key.ChatID, key.ThreadID)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil // нет слов — игра ещё не началась
-			}
 			return err
 		}
-
-		return nil
+		defer rows.Close()
+		for rows.Next() {
+			var p Player
+			if err := rows.Scan(&p.UserID, &p.FirstName, &p.Score); err != nil {
+				return err
+			}
+			players = append(players, p)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return clearGame(tx, key)
 	})
-
-	return last.Word, last.Kana
+	if err != nil {
+		return nil, err
+	}
+	return players, nil
 }
 
-func (dbc *DBConnection) LastPlayer(key GameKey) int64 {
-	var last Word
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.
-			Where(
-				"chat_id = ? AND thread_id = ?",
-				key.ChatID, key.ThreadID,
-			).
-			Order("id DESC").
-			First(&last).Error
-	})
-
-	return last.UserID
+func (db *DBConnection) LastWord(key GameKey) (Word, error) {
+	var w Word
+	err := db.db.QueryRow(`SELECT word, kana, user_id FROM words
+        WHERE chat_id = $1 AND thread_id = $2 ORDER BY id DESC LIMIT 1`, key.ChatID, key.ThreadID).Scan(&w.Word, &w.Kana, &w.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Word{}, nil
+	}
+	return w, err
 }
 
-func (dbc *DBConnection) CheckWordExistence(key GameKey, word string) bool {
-	var count int64
-	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
-		return db.Model(&Word{}).
-			Where(
-				"chat_id = ? AND thread_id = ? AND word = ?",
-				key.ChatID, key.ThreadID, word,
-			).
-			Count(&count).Error
-	})
+const wordExistsSQL = "SELECT EXISTS(SELECT FROM words WHERE chat_id=$1 AND thread_id=$2 AND word=$3)"
 
-	return count > 0
+func (db *DBConnection) WordExists(key GameKey, word string) (bool, error) {
+	var exists bool
+	err := db.db.QueryRow(wordExistsSQL, key.ChatID, key.ThreadID, word).Scan(&exists)
+	return exists, err
 }
 
-func (dbc *DBConnection) Reset() {
-	dbc.Error = nil
+const savePlayerSQL = `INSERT INTO players (chat_id,thread_id,user_id,username,first_name,score)
+    VALUES ($1,$2,$3,$4,$5,$6)
+    ON CONFLICT (chat_id,thread_id,user_id) DO UPDATE SET
+        username=EXCLUDED.username, first_name=EXCLUDED.first_name,
+        score=players.score + EXCLUDED.score`
+
+func (db *DBConnection) RegisterPlayer(key GameKey, p Player) error {
+	return db.gameTransaction(key, func(tx *sql.Tx) error {
+		_, err := tx.Exec(savePlayerSQL, key.ChatID, key.ThreadID, p.UserID, p.Username, p.FirstName, 0)
+		return err
+	})
+}
+
+var ErrRepeatedWord = errors.New("word already played")
+
+func (db *DBConnection) RecordMove(key GameKey, p Player, word, kana string) error {
+	return db.gameTransaction(key, func(tx *sql.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(wordExistsSQL, key.ChatID, key.ThreadID, word).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return ErrRepeatedWord
+		}
+		if _, err := tx.Exec(`INSERT INTO words (chat_id, thread_id, user_id, username, word, kana)
+            VALUES ($1, $2, $3, $4, $5, $6)`, key.ChatID, key.ThreadID, p.UserID, p.Username, word, kana); err != nil {
+			return err
+		}
+		_, err := tx.Exec(savePlayerSQL, key.ChatID, key.ThreadID, p.UserID, p.Username, p.FirstName, 1)
+		return err
+	})
 }
