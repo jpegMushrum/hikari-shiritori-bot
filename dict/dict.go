@@ -1,17 +1,14 @@
 package dict
 
-type Response interface {
-	HasEntries() bool
-	RelevantKana() (string, error)
-	RelevantWord() (string, error)
-	Kanas() []string
-	Words() []string
-	RelevantSpeechParts() ([]string, error)
-	RelevantDefinition() (string, error)
+// Match is empty when there is no exact form. A matched form can lack a noun sense.
+type Match struct {
+	Word       string
+	Reading    string
+	IsNoun     bool
+	Definition string
 }
 
 type Dictionary interface {
-	Search(key string) (Response, error)
-	NounRepr() string
+	Search(key string) (Match, error)
 	Repr() string
 }

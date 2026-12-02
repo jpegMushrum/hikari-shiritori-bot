@@ -1,0 +1,74 @@
+{
+  "meta": {
+    "status": 200
+  },
+  "data": [
+    {
+      "slug": "付属",
+      "is_common": true,
+      "tags": [],
+      "jlpt": [
+        "jlpt-n2",
+        "jlpt-n1"
+      ],
+      "japanese": [
+        {
+          "word": "付属",
+          "reading": "ふぞく"
+        },
+        {
+          "word": "附属",
+          "reading": "ふぞく"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "being attached (to)",
+            "being affiliated (to)",
+            "belonging (to)",
+            "going with"
+          ],
+          "parts_of_speech": [
+            "Noun",
+            "Suru verb",
+            "Intransitive verb",
+            "Noun which may take the genitive case particle 'no'"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        },
+        {
+          "english_definitions": [
+            "attached school",
+            "affiliated school"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [
+            "Abbreviation"
+          ],
+          "restrictions": [],
+          "see_also": [
+            "付属学校"
+          ],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    }
+  ]
+}

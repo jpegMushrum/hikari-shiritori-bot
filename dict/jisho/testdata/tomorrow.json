@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "status": 200
+  },
+  "data": [
+    {
+      "slug": "明日",
+      "is_common": true,
+      "tags": [
+        "wanikani8"
+      ],
+      "jlpt": [
+        "jlpt-n4",
+        "jlpt-n5"
+      ],
+      "japanese": [
+        {
+          "word": "明日",
+          "reading": "あした"
+        },
+        {
+          "word": "明日",
+          "reading": "あす"
+        },
+        {
+          "word": "明日",
+          "reading": "みょうにち"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "tomorrow"
+          ],
+          "parts_of_speech": [
+            "Noun",
+            "Adverb (fukushi)"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        },
+        {
+          "english_definitions": [
+            "near future"
+          ],
+          "parts_of_speech": [
+            "Noun",
+            "Adverb (fukushi)"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [
+            "あす"
+          ],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    }
+  ]
+}

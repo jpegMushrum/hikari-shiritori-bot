@@ -46,7 +46,7 @@ func TestFilterGetLastKana(t *testing.T) {
 	assert.Equal(t, 'い', getLastKana("へんたい"))
 	assert.Equal(t, 'す', getLastKana("キス"))
 	assert.Equal(t, 'ら', getLastKana("ラ"))
-	assert.Equal(t, 'ー', getLastKana("スキー"))
+	assert.Equal(t, 'き', getLastKana("スキー"))
 	assert.NotEqual(t, 'ょ', getLastKana("しゅしょ"))
 	assert.Equal(t, 'よ', getLastKana("しゅしょ"))
 }

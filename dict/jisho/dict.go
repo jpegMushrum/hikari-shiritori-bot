@@ -1,14 +1,13 @@
 package jisho
 
 import (
-	"bakalover/hikari-bot/dict"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"time"
+
+	"bakalover/hikari-bot/dict"
 )
 
 const (
@@ -17,56 +16,59 @@ const (
 	RetryDelay = 2 * time.Second
 )
 
-type Jisho struct{}
+type Jisho struct{ endpoint string }
 
-func NewJisho() *Jisho {
-	return &Jisho{}
+func NewJisho() *Jisho { return &Jisho{} }
+
+func (j *Jisho) Search(key string) (dict.Match, error) {
+	if key == "" {
+		return dict.Match{}, nil
+	}
+	match, err := j.lookup(key)
+	if err != nil || match.Word != "" {
+		return match, err
+	}
+	if hiragana := normalizedReading(key); hiragana != "" && hiragana != key {
+		return j.lookup(hiragana)
+	}
+	return match, nil
 }
 
-func (jisho *Jisho) Search(key string) (dict.Response, error) {
-	var jr JishoResponse
-	var err error
-
-	for i := 0; i < MaxRetries; i++ {
-		jr, err = jisho.searchAttempt(key)
+func (j *Jisho) lookup(key string) (dict.Match, error) {
+	for attempt := 1; ; attempt++ {
+		jr, err := j.searchAttempt(key)
 		if err == nil {
-			return &jr, nil
+			return jr.match(key), nil
 		}
-
-		if netErr, ok := err.(interface{ Timeout() bool }); ok && netErr.Timeout() {
-			log.Printf("Timeout occurred, retrying (attempt %d/%d)...\n", i+1, MaxRetries)
-			time.Sleep(RetryDelay)
-			continue
+		netErr, ok := err.(interface{ Timeout() bool })
+		if !ok || !netErr.Timeout() || attempt >= MaxRetries {
+			return dict.Match{}, err
 		}
-
-		return &jr, err
+		time.Sleep(RetryDelay)
 	}
-
-	return &jr, fmt.Errorf("max retries exceeded: %w", err)
 }
 
-func (jisho *Jisho) searchAttempt(key string) (JishoResponse, error) {
+func (j *Jisho) searchAttempt(key string) (JishoResponse, error) {
 	var jr JishoResponse
-
-	responses, err := http.Get(fmt.Sprintf(JishoUrl, url.QueryEscape(key)))
+	endpoint := j.endpoint
+	if endpoint == "" {
+		endpoint = JishoUrl
+	}
+	resp, err := http.Get(fmt.Sprintf(endpoint, url.QueryEscape(key)))
 	if err != nil {
 		return jr, err
 	}
-	defer responses.Body.Close()
-
-	responsesBytes, err := io.ReadAll(responses.Body)
-	if err != nil {
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return jr, fmt.Errorf("Jisho HTTP status: %s", resp.Status)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&jr); err != nil {
 		return jr, err
 	}
-
-	err = json.Unmarshal(responsesBytes, &jr)
-	return jr, err
+	if jr.Meta.Status != http.StatusOK {
+		return jr, fmt.Errorf("Jisho response status: %d", jr.Meta.Status)
+	}
+	return jr, nil
 }
 
-func (j *Jisho) NounRepr() string {
-	return "Noun"
-}
-
-func (j *Jisho) Repr() string {
-	return "Jisho"
-}
+func (j *Jisho) Repr() string { return "Jisho" }

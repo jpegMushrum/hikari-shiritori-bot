@@ -1,0 +1,166 @@
+{
+  "meta": {
+    "status": 200
+  },
+  "data": [
+    {
+      "slug": "食事",
+      "is_common": true,
+      "tags": [
+        "wanikani9"
+      ],
+      "jlpt": [
+        "jlpt-n3"
+      ],
+      "japanese": [
+        {
+          "word": "食事",
+          "reading": "しょくじ"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "meal (e.g. lunch, dinner)"
+          ],
+          "parts_of_speech": [
+            "Noun",
+            "Suru verb",
+            "Intransitive verb"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        },
+        {
+          "english_definitions": [
+            "diet"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        },
+        {
+          "english_definitions": [
+            "Meal"
+          ],
+          "parts_of_speech": [
+            "Wikipedia definition"
+          ],
+          "links": [
+            {
+              "text": "Read “Meal” on English Wikipedia",
+              "url": "http://en.wikipedia.org/wiki/Meal?oldid=490461643"
+            },
+            {
+              "text": "Read “食事” on Japanese Wikipedia",
+              "url": "http://ja.wikipedia.org/wiki/食事?oldid=42278831"
+            }
+          ],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": [],
+          "sentences": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": "http://dbpedia.org/resource/Meal"
+      }
+    },
+    {
+      "slug": "食時",
+      "is_common": false,
+      "tags": [],
+      "jlpt": [],
+      "japanese": [
+        {
+          "word": "食時",
+          "reading": "しょくじ"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "meal time",
+            "mealtime"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [
+            "食事時 しょくじどき"
+          ],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    },
+    {
+      "slug": "植字",
+      "is_common": false,
+      "tags": [],
+      "jlpt": [],
+      "japanese": [
+        {
+          "word": "植字",
+          "reading": "しょくじ"
+        },
+        {
+          "word": "植字",
+          "reading": "ちょくじ"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "typesetting"
+          ],
+          "parts_of_speech": [
+            "Noun",
+            "Suru verb",
+            "Intransitive verb"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": [
+            "ちょくじ used in industry"
+          ]
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    }
+  ]
+}

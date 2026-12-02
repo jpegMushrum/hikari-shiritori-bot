@@ -1,12 +1,12 @@
 package jisho
 
 import (
-	"errors"
-)
+	"slices"
+	"unicode"
 
-type Meta struct {
-	Status int `json:"status"`
-}
+	"bakalover/hikari-bot/dict"
+	"bakalover/hikari-bot/util"
+)
 
 type Japanese struct {
 	Reading string `json:"reading"`
@@ -14,104 +14,74 @@ type Japanese struct {
 }
 
 type Sense struct {
-	SpeechParts []string `json:"parts_of_speech"`
-	EnglishDef  []string `json:"english_definitions"`
-}
-
-type Data struct {
-	IsCommon bool       `json:"is_common"`
-	Jlpt     []string   `json:"jlpt"`
-	Japanese []Japanese `json:"japanese"`
-	Senses   []Sense    `json:"senses"`
+	SpeechParts  []string `json:"parts_of_speech"`
+	EnglishDef   []string `json:"english_definitions"`
+	Restrictions []string `json:"restrictions"`
 }
 
 type JishoResponse struct {
-	Meta Meta   `json:"meta"`
-	Data []Data `json:"data"`
+	Meta struct {
+		Status int `json:"status"`
+	} `json:"meta"`
+	Data []struct {
+		Japanese []Japanese `json:"japanese"`
+		Senses   []Sense    `json:"senses"`
+	} `json:"data"`
 }
 
-func (jsr *JishoResponse) HasEntries() bool {
-	return len(jsr.Data) > 0
-}
-
-func (jsr *JishoResponse) RelevantDefinition() (string, error) {
-	if len(jsr.Data) < 1 {
-		return "", errors.New("cлово не имеет перевода =(")
-	}
-	if len(jsr.Data[0].Senses) < 1 {
-		return "", errors.New("cлово не имеет перевода =(")
-	}
-	if len(jsr.Data[0].Senses[0].EnglishDef) < 1 {
-		return "", errors.New("cлово не имеет перевода =(")
-	}
-	return jsr.Data[0].Senses[0].EnglishDef[0], nil
-}
-
-// Unsafe
-func (jsr *JishoResponse) RelevantKana() (string, error) {
-	if len(jsr.Data) < 1 {
-		return "", errors.New("нет слова =(")
-	}
-	if len(jsr.Data[0].Japanese) < 1 {
-		return "", errors.New("нет слова =(")
-	}
-	return jsr.Data[0].Japanese[0].Reading, nil
-}
-
-func (jsr *JishoResponse) RelevantWord() (string, error) {
-	if len(jsr.Data) < 1 {
-		return "", errors.New("нет слова =(")
-	}
-	if len(jsr.Data[0].Japanese) < 1 {
-		return "", errors.New("нет слова =(")
-	}
-	word := jsr.Data[0].Japanese[0].Word
-
-	if word == "" { // Kana only case
-		kana, err := jsr.RelevantKana()
-		if err != nil {
-			return "", err
+// A mixed kanji/kana spelling is matched literally, even if it contains katakana.
+func normalizedReading(key string) string {
+	for _, r := range key {
+		if r != 'ー' && !unicode.In(r, unicode.Hiragana, unicode.Katakana) {
+			return ""
 		}
-		return kana, nil
 	}
-
-	return word, nil
+	return util.Hiragana(key)
 }
 
-func (jsr *JishoResponse) RelevantSpeechParts() ([]string, error) {
-
-	if len(jsr.Data) < 1 {
-		return nil, errors.New("нельзя определить часть речи =(")
+func (form Japanese) matches(key, reading string) bool {
+	if form.Reading == "" {
+		return false
 	}
-	if len(jsr.Data[0].Senses) < 1 {
-		return nil, errors.New("нельзя определить часть речи =(")
+	if reading != "" {
+		return reading == util.Hiragana(form.Reading)
 	}
-	if len(jsr.Data[0].Senses[0].SpeechParts) < 1 {
-		return nil, errors.New("нельзя определить часть речи =(")
-	}
-	return jsr.Data[0].Senses[0].SpeechParts, nil
+	return key != "" && key == form.Word
 }
 
-func (jsr *JishoResponse) Words() []string {
-	words := []string{}
-	for _, dt := range jsr.Data {
-		for _, jp := range dt.Japanese {
-			if jp.Word == "" { // Kana only
-				words = append(words, jp.Reading)
-			} else {
-				words = append(words, jp.Word)
+func (s Sense) nounFor(form Japanese) bool {
+	if !slices.Contains(s.SpeechParts, "Noun") {
+		return false
+	}
+	return len(s.Restrictions) == 0 || slices.Contains(s.Restrictions, form.Word) || slices.Contains(s.Restrictions, form.Reading)
+}
+
+func (r JishoResponse) match(key string) dict.Match {
+	reading := normalizedReading(key)
+	var firstExact dict.Match
+	for _, entry := range r.Data {
+		for _, form := range entry.Japanese {
+			if !form.matches(key, reading) {
+				continue
+			}
+			match := dict.Match{Word: form.Word, Reading: form.Reading}
+			if match.Word == "" {
+				match.Word = form.Reading
+			}
+			if firstExact.Word == "" {
+				firstExact = match
+			}
+			for _, sense := range entry.Senses {
+				if !sense.nounFor(form) {
+					continue
+				}
+				match.IsNoun = true
+				if len(sense.EnglishDef) > 0 {
+					match.Definition = sense.EnglishDef[0]
+				}
+				return match
 			}
 		}
 	}
-	return words
-}
-
-func (jsr *JishoResponse) Kanas() []string {
-	readings := []string{}
-	for _, dt := range jsr.Data {
-		for _, jp := range dt.Japanese {
-			readings = append(readings, jp.Reading)
-		}
-	}
-	return readings
+	return firstExact
 }

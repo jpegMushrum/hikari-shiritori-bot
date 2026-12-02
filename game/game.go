@@ -111,7 +111,6 @@ func (gs *GameState) StopGame() error {
 }
 
 func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) {
-	dicts := gs.dicts
 	db := gs.dbConn
 	db.Reset()
 
@@ -148,52 +147,34 @@ func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) 
 
 	log.Printf("Last Word: %s, %s", lastWord, lastKana)
 
-	nextResponses := make(map[dict.Dictionary]dict.Response)
-
-	// All ops excluding translation performing on first available dict aka Leader Dict
-	var leaderDict dict.Dictionary
-	isElected := false
-
-	// Different Responses???
-	for _, dict := range dicts {
-		nextResponse, err := dict.Search(nextWord)
+	var selected dict.Match
+	var answered bool
+	var definitions string
+	for _, dictionary := range gs.dicts {
+		match, err := dictionary.Search(nextWord)
 		if err != nil {
-			log.Printf("Coudln't find word in dictionary %v: %v", dict.Repr(), err)
-		} else {
-			if !isElected {
-				leaderDict = dict
-				isElected = true
-			}
-			nextResponses[dict] = nextResponse
+			log.Printf("Dictionary %s: %v", dictionary.Repr(), err)
+			continue
+		}
+		if !answered {
+			selected = match
+			answered = true
+		}
+		if match.Word == selected.Word && match.Reading == selected.Reading && match.Definition != "" {
+			definitions += fmt.Sprintf("- %s: %s\n", dictionary.Repr(), match.Definition)
 		}
 	}
-
-	if len(nextResponses) == 0 {
+	if !answered {
 		return DictsNotAnswering, nil
 	}
-
-	nextLeaderResponse := nextResponses[leaderDict]
-	nextSpeechParts, err := nextLeaderResponse.RelevantSpeechParts()
-
-	if err != nil {
+	if selected.Word == "" {
+		return NoSuchWord, nil
+	}
+	if !selected.IsNoun {
 		return NoSpeachPart, nil
 	}
 
-	log.Printf("Speach part: %v", nextSpeechParts)
-
-	nextKanaSearched, err := nextLeaderResponse.RelevantKana()
-	if err != nil {
-		return NoSuchWord, nil
-	}
-
-	nextWordSearched, err := nextLeaderResponse.RelevantWord()
-	if err != nil {
-		return NoSuchWord, nil
-	}
-
-	log.Printf("word: %s, %s\n", nextWordSearched, nextKanaSearched)
-
-	ok = gs.isDoubled(nextWordSearched)
+	ok = gs.isDoubled(selected.Word)
 	if db.Error != nil {
 		return GotError, fmt.Errorf("handle next word game error: %w", db.Error)
 	}
@@ -201,36 +182,21 @@ func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) 
 		return GotDoubledWord, nil
 	}
 
-	switch {
-	case db.Error != nil:
-		return GotError, fmt.Errorf("handle next word game error: %w", db.Error)
-
-	case isShadowed(nextWordSearched, nextKanaSearched, nextWord):
-		return NoSuchWord, nil
-
-	case !hasEntries(nextLeaderResponse):
-		return NoSuchWord, nil
-
-	case !containsNoun(nextSpeechParts, leaderDict):
-		return NoSpeachPart, nil
-
-	case getLastKana(lastKana) != getFirstKana(nextKanaSearched):
+	if getLastKana(lastKana) != getFirstKana(selected.Reading) {
 		return CantJoinWords, nil
-
-	case isEnd(nextKanaSearched):
-		wordInfo := wordInfo(ctx, "Слово не подходит", nextWordSearched, nextKanaSearched, nextResponses)
+	}
+	if isEnd(selected.Reading) {
+		wordInfo := wordInfo(ctx, "Слово не подходит", selected, definitions)
 		gs.ResultMessage = "Раунд завершён, введено завершающее слово!\n\n" + wordInfo
 
 		return GotEndWord, nil
-
-	default:
 	}
 
-	wordInfo := wordInfo(ctx, "Слово подходит", nextWordSearched, nextKanaSearched, nextResponses)
-	wordInfo += fmt.Sprintf("\nСледующее слово начинается с: 「%c」", getLastKana(nextKanaSearched))
+	wordInfo := wordInfo(ctx, "Слово подходит", selected, definitions)
+	wordInfo += fmt.Sprintf("\nСледующее слово начинается с: 「%c」", getLastKana(selected.Reading))
 	gs.ResultMessage = wordInfo
 
-	err = gs.addWord(ctx, nextWordSearched, nextKanaSearched)
+	err = gs.addWord(ctx, selected.Word, selected.Reading)
 	if err != nil {
 		return GotError, fmt.Errorf("handle next word game error: %w", err)
 	}
@@ -238,22 +204,15 @@ func (gs *GameState) HandleNextWord(ctx tele.Context) (WordHandleResult, error) 
 	return Success, nil
 }
 
-func wordInfo(ctx tele.Context, msg, word, kana string, responses map[dict.Dictionary]dict.Response) string {
+func wordInfo(ctx tele.Context, msg string, match dict.Match, definitions string) string {
 	wordInfo := fmt.Sprintf("%v, %v!\n%s「%s」\n-----------------------\n",
 		msg,
 		ctx.Message().Sender.FirstName,
-		word,
-		kana,
+		match.Word,
+		match.Reading,
 	)
 
-	for dict, nextResponse := range responses {
-		nextDefinition, err := nextResponse.RelevantDefinition()
-		if err == nil {
-			wordInfo += fmt.Sprintf("- %v: %v\n", dict.Repr(), nextDefinition)
-		}
-	}
-
-	return wordInfo
+	return wordInfo + definitions
 }
 
 func (gs *GameState) FormStats(loser *tele.User) (string, error) {

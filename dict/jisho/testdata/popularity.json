@@ -1,0 +1,169 @@
+{
+  "meta": {
+    "status": 200
+  },
+  "data": [
+    {
+      "slug": "人気",
+      "is_common": true,
+      "tags": [
+        "wanikani4"
+      ],
+      "jlpt": [
+        "jlpt-n3"
+      ],
+      "japanese": [
+        {
+          "word": "人気",
+          "reading": "にんき"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "popularity",
+            "public favor"
+          ],
+          "parts_of_speech": [
+            "Noun",
+            "Noun which may take the genitive case particle 'no'"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        },
+        {
+          "english_definitions": [
+            "condition (e.g. market)",
+            "tone",
+            "character",
+            "nature"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    },
+    {
+      "slug": "人気-1",
+      "is_common": false,
+      "tags": [],
+      "jlpt": [],
+      "japanese": [
+        {
+          "word": "人気",
+          "reading": "ひとけ"
+        },
+        {
+          "word": "ひと気",
+          "reading": "ひとけ"
+        },
+        {
+          "word": "人け",
+          "reading": "ひとけ"
+        },
+        {
+          "word": "人気",
+          "reading": "ひとげ"
+        },
+        {
+          "word": "ひと気",
+          "reading": "ひとげ"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "sign of life",
+            "human presence"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": [
+            "oft. as 人気がない/人気のない"
+          ]
+        },
+        {
+          "english_definitions": [
+            "humanity",
+            "humaneness"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    },
+    {
+      "slug": "人気-2",
+      "is_common": false,
+      "tags": [],
+      "jlpt": [],
+      "japanese": [
+        {
+          "word": "人気",
+          "reading": "じんき"
+        }
+      ],
+      "senses": [
+        {
+          "english_definitions": [
+            "prevailing mood of a locality",
+            "emotional climate of a district"
+          ],
+          "parts_of_speech": [
+            "Noun"
+          ],
+          "links": [],
+          "tags": [],
+          "restrictions": [],
+          "see_also": [],
+          "antonyms": [],
+          "source": [],
+          "info": []
+        }
+      ],
+      "attribution": {
+        "jmdict": true,
+        "jmnedict": false,
+        "dbpedia": false
+      }
+    }
+  ]
+}
