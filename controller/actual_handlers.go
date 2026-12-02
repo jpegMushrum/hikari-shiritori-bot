@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bakalover/hikari-bot/dao"
 	"bakalover/hikari-bot/game"
 	"bakalover/hikari-bot/util"
 	"errors"
@@ -35,8 +36,15 @@ func (h *StartGameHandler) Handle(c *WorkerContext) error {
 		return nil
 	}
 
-	c.Game = game.NewGame(c.CTK, c.DbConn, c.Dicts)
-	cont, initKana, err := c.Game.Continue()
+	if c.db == nil {
+		db, err := dao.NewConnection(c.dsn)
+		if err != nil {
+			return fmt.Errorf("open game database: %w", err)
+		}
+		c.db = db
+	}
+	nextGame := game.NewGame(c.CTK, c.db, c.Dicts)
+	cont, initKana, err := nextGame.Continue()
 	if err != nil {
 		return fmt.Errorf("start game handler error: %w", err)
 	}
@@ -44,7 +52,7 @@ func (h *StartGameHandler) Handle(c *WorkerContext) error {
 	if cont {
 		util.Reply(c.TeleCtx, fmt.Sprintf("%s\nПоследняя кана: 「%s」", ContinueGame, initKana))
 	} else {
-		initKana, err := c.Game.StartGame()
+		initKana, err := nextGame.StartGame()
 		if err != nil {
 			return errors.New("game start handler error:\n" + err.Error())
 		}
@@ -53,7 +61,7 @@ func (h *StartGameHandler) Handle(c *WorkerContext) error {
 		util.Reply(c.TeleCtx, msg)
 	}
 
-	c.StopTTL()
+	c.Game = nextGame
 	return nil
 }
 
@@ -79,7 +87,6 @@ func (h *StopGameHandler) Handle(c *WorkerContext) error {
 	}
 
 	c.Game = nil
-	c.RefreshTTL()
 
 	util.Reply(c.TeleCtx, result)
 	return nil
@@ -118,8 +125,6 @@ func (h *NextWordGameHandler) Handle(c *WorkerContext) error {
 
 	// Difficult cases
 	case game.GotError:
-		msg = CallAdmin
-		util.Reply(c.TeleCtx, msg)
 		return errors.New("next word handler error:\n" + err.Error())
 
 	case game.GotEndWord:
@@ -137,7 +142,6 @@ func (h *NextWordGameHandler) Handle(c *WorkerContext) error {
 		}
 
 		c.Game = nil
-		c.RefreshTTL()
 
 		return nil
 	}

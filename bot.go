@@ -52,7 +52,7 @@ func main() {
 	handlerComposit := controller.NewHandlerComposit()
 	handlerComposit.AddHandler("/help", &controller.HelpHandler{})
 	handlerComposit.AddHandler("/rules", &controller.RulesHandler{})
-	handlerComposit.AddHandler("/start_game", &controller.StartGameHandler{})
+	handlerComposit.AddHandler(controller.StartCommand, &controller.StartGameHandler{})
 	handlerComposit.AddHandler("/stop_game", &controller.StopGameHandler{})
 	handlerComposit.AddHandler(".", &controller.NextWordGameHandler{})
 

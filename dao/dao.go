@@ -101,6 +101,14 @@ func (dbc *DBConnection) doWithRetryConnection(fn func(*gorm.DB) error) error {
 	return err
 }
 
+func (dbc *DBConnection) Close() error {
+	pool, err := dbc.dbConn.DB()
+	if err != nil {
+		return err
+	}
+	return pool.Close()
+}
+
 func (dbc *DBConnection) Init() {
 	dbc.Error = dbc.doWithRetryConnection(func(db *gorm.DB) error {
 		return db.AutoMigrate(&Word{}, &Player{})

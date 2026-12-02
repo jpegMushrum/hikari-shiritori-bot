@@ -1,178 +1,100 @@
 package controller
 
 import (
+	"log"
+	"sync"
+
 	"bakalover/hikari-bot/dao"
 	"bakalover/hikari-bot/dict"
 	"bakalover/hikari-bot/game"
 	"bakalover/hikari-bot/util"
-	"context"
-	"fmt"
-	"log"
-	"sync"
-	"time"
-
 	tele "gopkg.in/telebot.v3"
 )
 
-const Timeout = 5 * time.Minute
+const StartCommand = "/start_game"
 
 type WorkerContext struct {
 	CTK     util.ChatThreadKey
 	TeleCtx tele.Context
 	Game    *game.GameState
 	Dicts   []dict.Dictionary
-	DbConn  *dao.DBConnection
-
-	backCtx   context.Context
-	cancel    context.CancelFunc
-	keepAlive chan struct{}
-	stopTimer chan struct{}
-}
-
-type Worker struct {
-	ctx     *WorkerContext
-	handler Handler
-	message chan tele.Context
-	end     chan struct{}
-}
-
-func (w *WorkerContext) StartTTLWatcher() {
-	w.keepAlive = make(chan struct{}, 1)
-	w.stopTimer = make(chan struct{}, 1)
-
-	w.backCtx, w.cancel = context.WithCancel(context.Background())
-
-	go func() {
-		timer := time.NewTimer(Timeout)
-		defer timer.Stop()
-
-		for {
-			select {
-			case <-w.backCtx.Done():
-				return
-			case <-w.keepAlive:
-				if !timer.Stop() {
-					<-timer.C
-				}
-				timer.Reset(Timeout)
-
-			case <-w.stopTimer:
-				if !timer.Stop() {
-					<-timer.C
-				}
-
-			case <-timer.C:
-				w.cancel()
-				return
-			}
-		}
-	}()
-}
-
-func (w *WorkerContext) RefreshTTL() {
-	select {
-	case w.keepAlive <- struct{}{}:
-	default:
-	}
-}
-
-func (w *WorkerContext) StopTTL() {
-	select {
-	case w.stopTimer <- struct{}{}:
-	default:
-	}
-}
-
-func (w *Worker) Run(die func(util.ChatThreadKey)) {
-	for {
-		select {
-		case msg := <-w.message:
-			w.ctx.TeleCtx = msg
-
-			err := w.handler.Handle(w.ctx)
-			if err != nil {
-				util.Reply(w.ctx.TeleCtx, CallAdmin)
-				log.Println("run worker error:\n" + err.Error())
-			}
-		case <-w.ctx.backCtx.Done():
-			die(w.ctx.CTK)
-			return
-		}
-	}
+	db      *dao.DBConnection
+	dsn     string
 }
 
 type Overseer struct {
 	handler Handler
-	workers map[util.ChatThreadKey]*Worker
+	workers map[util.ChatThreadKey]chan tele.Context
 	dicts   []dict.Dictionary
 	dsn     string
 	mu      sync.Mutex
 }
 
 func NewOverseer(handler Handler, dicts []dict.Dictionary, dsn string) *Overseer {
-	return &Overseer{
-		workers: make(map[util.ChatThreadKey]*Worker),
-		handler: handler,
-		dicts:   dicts,
-		dsn:     dsn,
-	}
+	return &Overseer{handler: handler, dicts: dicts, dsn: dsn, workers: make(map[util.ChatThreadKey]chan tele.Context)}
 }
 
-func (o *Overseer) getWorker(ctk util.ChatThreadKey) (*Worker, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	if worker, ok := o.workers[ctk]; ok {
-		return worker, nil
+func (o *Overseer) handle(c *WorkerContext) {
+	if err := o.handler.Handle(c); err != nil {
+		util.Reply(c.TeleCtx, CallAdmin)
+		log.Printf("handle game message: %v", err)
 	}
-
-	dbConn, err := dao.NewConnection(o.dsn)
-	if err != nil {
-		return nil, fmt.Errorf("get worker controller error: %w", err)
-	}
-
-	workerCtx := &WorkerContext{
-		CTK:    ctk,
-		Game:   nil,
-		Dicts:  o.dicts,
-		DbConn: dbConn,
-	}
-
-	workerCtx.StartTTLWatcher()
-
-	newWorker := &Worker{
-		handler: o.handler,
-		ctx:     workerCtx,
-		message: make(chan tele.Context, 10),
-		end:     make(chan struct{}),
-	}
-
-	o.workers[ctk] = newWorker
-	go newWorker.Run(o.deleteWorker)
-
-	return newWorker, nil
 }
 
 func (o *Overseer) SendMessage(ctx tele.Context) {
 	ctx.Message().Text = util.TextWithoutMention(ctx)
-	ctk := util.GetCTK(ctx)
-
-	worker, err := o.getWorker(ctk)
-	if err != nil {
-		log.Println("send message controller error:\n" + err.Error())
-		util.Reply(ctx, CallAdmin)
+	key := util.GetCTK(ctx)
+	switch ctx.Text() {
+	case "/help", "/rules":
+		o.handle(&WorkerContext{CTK: key, TeleCtx: ctx})
 		return
 	}
 
-	worker.message <- ctx
+	o.mu.Lock()
+	queue := o.workers[key]
+	if queue == nil {
+		if ctx.Text() != StartCommand {
+			o.mu.Unlock()
+			o.handle(&WorkerContext{CTK: key, TeleCtx: ctx})
+			return
+		}
+		queue = make(chan tele.Context, 10)
+		o.workers[key] = queue
+		go o.run(key, queue)
+	}
+	select {
+	case queue <- ctx:
+		o.mu.Unlock()
+	default:
+		o.mu.Unlock()
+		util.Reply(ctx, QueueFull)
+	}
 }
 
-func (o *Overseer) deleteWorker(ctk util.ChatThreadKey) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
+func (o *Overseer) run(key util.ChatThreadKey, queue <-chan tele.Context) {
+	c := WorkerContext{CTK: key, Dicts: o.dicts, dsn: o.dsn}
+	for {
+		c.TeleCtx = <-queue
+		o.handle(&c)
+		if c.Game != nil {
+			continue
+		}
 
-	if worker, ok := o.workers[ctk]; ok {
-		worker.ctx.cancel()
-		delete(o.workers, ctk)
+		// SendMessage holds the same lock while enqueueing. Every accepted
+		// message is either drained here or delivered to a new worker.
+		o.mu.Lock()
+		idle := len(queue) == 0
+		if idle {
+			delete(o.workers, key)
+		}
+		o.mu.Unlock()
+		if idle {
+			if c.db != nil {
+				if err := c.db.Close(); err != nil {
+					log.Printf("close game database: %v", err)
+				}
+			}
+			return
+		}
 	}
 }
